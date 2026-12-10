@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1d4540">
+  <meta name="robots" content="noindex">
+  <title>連線資訊 · 本機訊息</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="gate">
+    <section class="panel">
+      <p class="kicker">給手機連線</p>
+      <h1>本機訊息</h1>
+      <p class="lede">手機和這台電腦連同一個 Wi-Fi，或讓其中一台開熱點。掃 QR code 或輸入配對碼之後，請在這裡按「加入」。</p>
+      <div id="join-requests" class="join-requests" hidden></div>
+      <div id="arrival" class="arrival" hidden>
+        <p id="arrival-text"></p>
+        <a class="primary" href="/">展開對話</a>
+      </div>
+      <button id="enable-notify" class="ghost" type="button" hidden>有人連上時通知我</button>
+      <div id="qr-wrap" class="qr-wrap" hidden>
+        <img id="qr" alt="手機掃描用的 QR code" width="232" height="232">
+        <p id="qr-ttl" class="fine"></p>
+      </div>
+      <p id="code" class="code-face">------</p>
+      <div class="actions">
+        <button id="copy-code" class="ghost" type="button">複製配對碼</button>
+        <button id="rotate" class="ghost" type="button">換一組配對碼</button>
+      </div>
+      <div id="urls"></div>
+      <p id="peers" class="fine"></p>
+      <p id="firewall" class="fine warn"></p>
+      <p id="notice" class="error" role="alert"></p>
+      <div class="stack">
+        <a class="primary" href="/">開啟這台電腦的對話</a>
+      </div>
+    </section>
+  </main>
+  <script src="/notify.js"></script>
+  <script src="/host.js"></script>
+</body>
+</html>

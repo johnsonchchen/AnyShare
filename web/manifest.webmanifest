@@ -1,0 +1,12 @@
+{
+  "name": "本機訊息",
+  "short_name": "本機訊息",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#efe7dc",
+  "theme_color": "#1d4540",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

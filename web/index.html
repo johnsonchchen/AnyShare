@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1d4540">
+  <meta name="robots" content="noindex">
+  <title>本機訊息</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <p id="boot" class="boot">正在開啟…</p>
+
+  <section id="gate" class="gate" hidden>
+    <div class="card">
+      <p class="eyebrow">Local Message</p>
+      <h1>先輸入名字</h1>
+      <p class="lede">電腦和手機開同一個網址。輸入名字之後，可以當主機產生 QR code，或加入別人。</p>
+      <label for="name">你的名字</label>
+      <input id="name" maxlength="24" autocomplete="nickname" placeholder="輸入你的名字">
+      <div id="host-block">
+        <button id="become-host" class="primary" type="button">當主機</button>
+        <p class="or">或加入別人</p>
+        <form id="pair-form">
+          <label for="code">配對碼</label>
+          <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+          <button class="primary" type="submit">加入</button>
+        </form>
+      </div>
+      <div id="qr-join" hidden>
+        <button id="qr-join-button" class="primary" type="button">用這個 QR code 加入</button>
+      </div>
+      <p id="gate-error" class="error" role="alert"></p>
+    </div>
+  </section>
+
+  <section id="wait" class="gate" hidden>
+    <div class="card">
+      <p class="eyebrow">Local Message</p>
+      <h1>等待同意</h1>
+      <p id="wait-text" class="lede">等待主機同意加入…</p>
+      <p class="fine">請在主機的畫面上按「加入」。拒絕或逾時之後，再掃一次 QR code，或重新輸入配對碼。</p>
+    </div>
+  </section>
+
+  <section id="chat" class="app" hidden>
+    <header class="top">
+      <div>
+        <h1>本機訊息</h1>
+        <p id="me-name" class="fine"></p>
+        <p id="presence">連線中</p>
+      </div>
+      <div class="actions">
+        <button id="claim-host" class="ghost" type="button" hidden>當主機</button>
+        <button id="rename" class="ghost" type="button">改名稱</button>
+        <button id="logout" class="ghost" type="button">離開</button>
+      </div>
+    </header>
+    <section id="host-panel" class="host-panel" hidden>
+      <div id="host-body" class="host-body">
+        <p class="fine">配對碼兩種情況都能用。QR code 要看它是外網還是內網。</p>
+        <div id="qr-wrap" class="qr-wrap" hidden>
+          <img id="qr" alt="給其他人掃描的 QR code" width="320" height="320">
+          <p id="qr-kind" class="fine"></p>
+          <p id="qr-target" class="qr-target"></p>
+          <p id="qr-ttl" class="fine"></p>
+        </div>
+        <p id="pair-code" class="code-face">------</p>
+        <div class="actions">
+          <button id="copy-code" class="ghost" type="button">複製配對碼</button>
+          <button id="rotate" class="ghost" type="button">換一組</button>
+        </div>
+        <div id="link-internet" class="link-note" hidden></div>
+        <div id="link-local" class="link-note" hidden></div>
+        <p id="firewall" class="fine"></p>
+        <p id="host-notice" class="error" role="alert"></p>
+      </div>
+      <button id="host-toggle" class="host-toggle" type="button" hidden aria-expanded="true">縮小</button>
+    </section>
+    <div id="join-requests" class="join-requests" hidden></div>
+    <ol id="log" class="log"></ol>
+    <p id="chat-error" class="error" role="alert"></p>
+    <form id="composer" class="composer">
+      <div id="pending" class="pending" hidden>
+        <img id="pending-img" alt="即將送出的照片">
+        <p id="pending-note">按送出才會傳出</p>
+        <button id="pending-clear" type="button">取消</button>
+      </div>
+      <div class="composer-row">
+      <button id="pick" class="icon" type="button" aria-label="選擇檔案">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+          <circle cx="9" cy="10" r="1.4"></circle>
+          <path d="M3 16l5-4 4 3 3-2 6 5"></path>
+        </svg>
+      </button>
+      <input id="file" type="file" hidden>
+      <textarea id="text" rows="1" maxlength="4000" placeholder="寫一則訊息"></textarea>
+      <button type="submit">送出</button>
+      </div>
+    </form>
+  </section>
+
+  <dialog id="lightbox">
+    <img id="lightbox-img" alt="照片">
+    <button id="lightbox-download" type="button">下載</button>
+    <p id="lightbox-status"></p>
+  </dialog>
+  <script src="/notify.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
