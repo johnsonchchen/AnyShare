@@ -11,7 +11,7 @@ from pathlib import Path
 from messenger.server import ROOT, STATE
 
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
-URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+URL_RE = re.compile(r"https://[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com")
 
 
 def cloudflared_path() -> Path:
@@ -96,12 +96,34 @@ def internet_reachable() -> bool:
     return False
 
 
+PRIVATE_HOLD_SECONDS = 30
+
+
 def watch_internet() -> None:
+    offline_since = None
     while True:
         online = internet_reachable()
-        if online != STATE.internet_up:
-            STATE.internet_up = online
-            print("QR code 改用外網網址" if online else "QR code 改用內網網址", flush=True)
+        now = time.time()
+        if online:
+            offline_since = None
+            STATE.hold_external = False
+            if not STATE.internet_up:
+                STATE.internet_up = True
+                print("QR code 改用外網網址", flush=True)
+        elif STATE.internet_up:
+            if offline_since is None:
+                offline_since = now
+                if STATE.public_url:
+                    STATE.held_url = STATE.public_url
+                STATE.hold_external = bool((STATE.held_url or "").strip())
+            elif now - offline_since >= PRIVATE_HOLD_SECONDS:
+                STATE.internet_up = False
+                STATE.hold_external = False
+                STATE.held_url = ""
+                if STATE.auth is not None:
+                    STATE.auth.rotate()
+                print("QR code 改用內網網址", flush=True)
+                offline_since = None
         time.sleep(5)
 
 
@@ -114,11 +136,21 @@ def start_tunnel(port: int) -> None:
             STATE.tunnel_status = "failed"
             STATE.public_url = ""
             return
-        delay = 20
+        delay = 3
         while True:
             STATE.tunnel_status = "starting"
             process = subprocess.Popen(
-                [str(exe), "tunnel", "--url", f"http://127.0.0.1:{port}", "--no-autoupdate"],
+                [
+                    str(exe),
+                    "tunnel",
+                    "--protocol",
+                    "http2",
+                    "--edge-ip-version",
+                    "4",
+                    "--url",
+                    f"http://127.0.0.1:{port}",
+                    "--no-autoupdate",
+                ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -131,10 +163,23 @@ def start_tunnel(port: int) -> None:
                 match = URL_RE.search(line)
                 if match:
                     STATE.public_url = match.group(0)
+                    STATE.held_url = STATE.public_url
                     STATE.tunnel_status = "ready"
-                    delay = 20
+                    delay = 3
                     print(f"外網開啟    {STATE.public_url}/", flush=True)
                     print("手機用行動網路，或連另一個有外網的 Wi-Fi，都掃這個 https QR code。", flush=True)
+                elif "Tunnel not found" in text:
+                    print(text, flush=True)
+                    STATE.public_url = ""
+                    if not STATE.hold_external:
+                        STATE.held_url = ""
+                    STATE.tunnel_status = "starting"
+                    print("外網網址已失效，正在重新建立", flush=True)
+                    process.kill()
+                    break
+                elif "429" in text:
+                    print(text, flush=True)
+                    delay = 90
                 elif "failed" in text.lower() or "ERR" in text:
                     print(text, flush=True)
             code = process.wait()
@@ -142,7 +187,6 @@ def start_tunnel(port: int) -> None:
             STATE.tunnel_status = "starting"
             print(f"外網通道中斷（{code}），{delay} 秒後再試", flush=True)
             time.sleep(delay)
-            delay = min(delay * 2, 90)
 
     threading.Thread(target=run, name="lmse-tunnel", daemon=True).start()
     threading.Thread(target=watch_internet, name="lmse-internet", daemon=True).start()

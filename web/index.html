@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1d4540">
   <meta name="robots" content="noindex">
-  <title>本機訊息</title>
+  <title>AnyShare</title>
   <link rel="icon" href="/icon-192.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/style.css">
@@ -48,7 +48,7 @@
   <section id="chat" class="app" hidden>
     <header class="top">
       <div>
-        <h1>本機訊息</h1>
+        <h1>AnyShare</h1>
         <p id="me-name" class="fine"></p>
         <p id="presence">連線中</p>
       </div>
@@ -60,15 +60,16 @@
     </header>
     <section id="host-panel" class="host-panel" hidden>
       <div id="host-body" class="host-body">
-        <p class="fine">配對碼兩種情況都能用。QR code 要看它是外網還是內網。</p>
+        <p id="host-lead" class="fine">配對碼兩種情況都能用。QR code 要看它是外網還是內網。</p>
         <div id="qr-wrap" class="qr-wrap" hidden>
           <img id="qr" alt="給其他人掃描的 QR code" width="320" height="320">
           <p id="qr-kind" class="fine"></p>
           <p id="qr-target" class="qr-target"></p>
           <p id="qr-ttl" class="fine"></p>
         </div>
+        <p id="qr-wait" class="code-face" hidden>等待產生QR code中</p>
         <p id="pair-code" class="code-face">------</p>
-        <div class="actions">
+        <div id="pair-actions" class="actions">
           <button id="copy-code" class="ghost" type="button">複製配對碼</button>
           <button id="rotate" class="ghost" type="button">換一組</button>
         </div>
@@ -82,11 +83,21 @@
     <div id="join-requests" class="join-requests" hidden></div>
     <ol id="log" class="log"></ol>
     <p id="chat-error" class="error" role="alert"></p>
+    <div id="inbox" class="inbox" hidden>
+      <p id="inbox-note">照片資料夾</p>
+      <div class="inbox-actions">
+        <button id="inbox-save" type="button">原圖資料夾</button>
+        <button id="inbox-compress" type="button">一般壓縮</button>
+      </div>
+    </div>
     <form id="composer" class="composer">
       <div id="pending" class="pending" hidden>
-        <img id="pending-img" alt="即將送出的照片">
-        <p id="pending-note">按送出才會傳出</p>
-        <button id="pending-clear" type="button">取消</button>
+        <p id="pending-note">照片資料夾</p>
+        <div id="pending-list" class="pending-list"></div>
+        <div class="folder-actions">
+          <button id="pending-confirm" type="button">確認張數</button>
+          <button id="pending-clear" type="button">取消</button>
+        </div>
       </div>
       <div class="composer-row">
       <button id="pick" class="icon" type="button" aria-label="選擇檔案">
@@ -96,7 +107,7 @@
           <path d="M3 16l5-4 4 3 3-2 6 5"></path>
         </svg>
       </button>
-      <input id="file" type="file" hidden>
+      <input id="file" type="file" multiple hidden>
       <textarea id="text" rows="1" maxlength="4000" placeholder="寫一則訊息"></textarea>
       <button type="submit">送出</button>
       </div>

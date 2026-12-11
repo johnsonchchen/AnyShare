@@ -17,11 +17,14 @@ const lightbox = document.querySelector("#lightbox");
 const lightboxImg = document.querySelector("#lightbox-img");
 const lightboxDownload = document.querySelector("#lightbox-download");
 const pending = document.querySelector("#pending");
-const pendingImg = document.querySelector("#pending-img");
+const pendingList = document.querySelector("#pending-list");
 const pendingNote = document.querySelector("#pending-note");
+const PHOTO_LIMIT = 100;
 const lightboxStatus = document.querySelector("#lightbox-status");
-let pendingFile = null;
-let pendingUrl = "";
+const inbox = [];
+const INBOX_LIMIT = 100;
+let pendingFiles = [];
+let folderConfirmed = false;
 
 const seen = new Set();
 let me = null;
@@ -84,6 +87,7 @@ function showChat(session) {
   gate.hidden = true;
   wait.hidden = true;
   chat.hidden = false;
+  chat.classList.toggle("qr-pending", !!session.host);
   document.querySelector("#me-name").textContent = session.deviceName || "";
   document.querySelector("#host-panel").hidden = !session.host;
   document.querySelector("#claim-host").hidden = !!session.host;
@@ -156,30 +160,42 @@ function renderHostPanel(info) {
   const qrWrap = document.querySelector("#qr-wrap");
   const qrImg = document.querySelector("#qr");
   const qrTtl = document.querySelector("#qr-ttl");
-  codeEl.textContent = info.code || "------";
+  const externalReady = Boolean(info.internetUp) && (info.qrUrl || "").startsWith("https://");
+  const waitingQr = Boolean(info.internetUp) && !externalReady;
+  codeEl.hidden = waitingQr;
+  document.querySelector("#pair-actions").hidden = waitingQr;
+  document.querySelector("#qr-wait").hidden = !waitingQr;
+  document.querySelector("#host-lead").hidden = waitingQr;
+  codeEl.textContent = waitingQr ? "" : (info.code || "------");
   const links = [info.primary, ...(info.others || [])].filter(Boolean);
   const internet = links.find((url) => url.startsWith("https://")) || "";
   const local = links.find((url) => url.startsWith("http://")) || "";
   let internetText = internet;
   if (!info.internetUp) internetText = "現在沒有外網，QR code 已改成內網位址。";
-  else if (!internet && info.tunnelStatus === "starting") internetText = "外網網址準備中。稍候會自動換成 https QR code。";
   else if (!internet) internetText = "外網網址還沒建立。QR code 先用內網位址。";
-  fillLink(
-    "#link-internet",
-    "外網",
-    internetText,
-    "筆電和手機都要能上網。手機可以走行動網路，或連另一個有外網的 Wi-Fi。沒有外網時不要用這個 https 網址。",
-  );
-  fillLink(
-    "#link-local",
-    "內網",
-    local || "筆電連上同一個 Wi-Fi 或手機熱點後，這裡會出現 http 網址。",
-    "沒有外網時用這個。手機熱點或同一個 Wi-Fi，打開這個 http 網址。",
-  );
+  if (waitingQr) {
+    document.querySelector("#link-internet").hidden = true;
+    document.querySelector("#link-local").hidden = true;
+  } else {
+    fillLink(
+      "#link-internet",
+      "外網",
+      internetText,
+      "筆電和手機都要能上網。手機可以走行動網路，或連另一個有外網的 Wi-Fi。沒有外網時不要用這個 https 網址。",
+    );
+    fillLink(
+      "#link-local",
+      "內網",
+      local || (info.internetUp
+        ? "外網 QR code 準備好就會出現在上面。"
+        : "還沒讀到 Wi-Fi 位址，所以還沒有 QR code。請允許位置權限，並確認手機已連上 Wi-Fi。"),
+      "筆電可以掃 QR code，或在筆電的開始頁輸入上面的 6 位配對碼。",
+    );
+  }
   document.querySelector("#firewall").textContent = info.firewall === "ok"
     ? ""
     : "若熱點或區網打不開網址，請允許這個程式通過私人網路和公用網路的防火牆。";
-  if (!info.qrUrl || !info.qrToken) {
+  if (waitingQr || !info.qrUrl || !info.qrToken) {
     qrWrap.hidden = true;
     shownQr = "";
   } else {
@@ -187,19 +203,24 @@ function renderHostPanel(info) {
     const qrKey = `${info.qrToken}|${info.qrUrl || ""}`;
     if (shownQr !== qrKey) {
       shownQr = qrKey;
-      qrImg.src = `/api/qr.svg?v=${encodeURIComponent(qrKey)}`;
+      qrImg.src = `/api/qr.svg?v=${encodeURIComponent(qrKey)}&t=${Date.now()}`;
     }
     const sec = Math.max(0, Number(info.qrRemaining) || 0);
     const minutes = Math.floor(sec / 60);
     const seconds = String(sec % 60).padStart(2, "0");
     const internetQr = (info.qrUrl || "").startsWith("https://");
+    const interimLan = Boolean(info.internetUp) && info.tunnelStatus !== "ready" && !internetQr;
     document.querySelector("#qr-target").textContent = info.qrUrl || "";
     document.querySelector("#qr-kind").textContent = internetQr
       ? "這張 QR code 裡是下面這個 https 網址。瀏覽器上方的 10. 開頭是這台電腦自己的頁面，不是給手機掃的。"
-      : "這張 QR code 裡是下面這個內網網址。只有跟這台電腦在同一個 Wi-Fi 或熱點才掃。";
+      : interimLan
+        ? "這張先給同一個 Wi-Fi 用。外網 QR code 好了會自動換上，配對碼到時也能給外網用。"
+        : "這張 QR code 裡是下面這個內網網址。筆電和手機關同一個 Wi-Fi 或熱點再掃。";
     document.querySelector("#link-local").hidden = internetQr;
     qrTtl.textContent = `剩餘 ${minutes}:${seconds}`;
   }
+  const logEmpty = !document.querySelector("#log").children.length;
+  chat.classList.toggle("qr-pending", waitingQr && logEmpty);
   const others = (info.peers || []).filter((peer) => !me || peer.deviceId !== me.deviceId);
   if (others.length && !hostFoldedOnce) {
     hostFoldedOnce = true;
@@ -251,16 +272,26 @@ function joinTokenFromPath() {
 }
 
 async function bootSession() {
+  const params = new URLSearchParams(location.search);
+  const carried = (params.get("pair") || "").replace(/\D/g, "");
+  const carriedName = (params.get("name") || "").trim();
+  if (carried) history.replaceState(null, "", location.pathname);
   try {
     const existing = await fetch("/api/session");
     if (existing.ok) {
       showChat(await existing.json());
       return;
     }
-    showGate();
   } catch {
     showGate();
     gateError.textContent = "沒有連上，請確認這個網址還開著";
+    return;
+  }
+  showGate();
+  if (carried.length === 6 && carriedName) {
+    nameInput.value = carriedName;
+    codeInput.value = carried;
+    await submitPair(carried, carriedName);
   }
 }
 
@@ -340,31 +371,51 @@ document.querySelector("#copy-code").addEventListener("click", async () => {
   }
 });
 document.querySelector("#rotate").addEventListener("click", async () => {
-  if (!window.confirm("換成新的 QR code 和配對碼。已經在對話裡的裝置不用重進。")) return;
-  const response = await fetch("/api/rotate-code", { method: "POST" });
-  const data = await readJson(response);
   const notice = document.querySelector("#host-notice");
-  if (!response.ok) {
-    notice.textContent = data.error || "沒有換成新配對碼";
-    return;
+  notice.textContent = "";
+  try {
+    const response = await fetch("/api/rotate-code", { method: "POST" });
+    const data = await readJson(response);
+    if (!response.ok) {
+      notice.textContent = data.error || "沒有換成新的";
+      return;
+    }
+    const info = await fetch("/api/host-info");
+    const panel = await readJson(info);
+    if (!info.ok) {
+      notice.textContent = panel.error || "沒有換成新的";
+      return;
+    }
+    shownQr = "";
+    renderHostPanel(panel);
+  } catch {
+    notice.textContent = "沒有換成新的";
   }
-  notice.textContent = "已換成新的";
 });
 
-pairForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  gateError.textContent = "";
-  const name = enteredName();
-  if (!name) return;
-  const code = codeInput.value.replace(/\D/g, "");
-  const response = await fetch("/api/pair", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code, deviceId: deviceId(), deviceName: name }),
-  });
+async function submitPair(code, name) {
+  gateError.textContent = "正在確認配對碼…";
+  let response;
+  try {
+    response = await fetch("/api/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, deviceId: deviceId(), deviceName: name }),
+    });
+  } catch {
+    gateError.textContent = "沒有連上";
+    return;
+  }
   const data = await readJson(response);
+  if (data.status === "switch-host" && typeof data.url === "string" && /^https?:\/\//.test(data.url)) {
+    const target = new URL(data.url);
+    target.searchParams.set("pair", code);
+    target.searchParams.set("name", name);
+    location.assign(target.href);
+    return;
+  }
   if (response.ok && data.status === "pending") {
-    await waitForAdmit(data.requestId, data.deviceName || nameInput.value);
+    await waitForAdmit(data.requestId, data.deviceName || name);
     return;
   }
   if (!response.ok) {
@@ -373,6 +424,19 @@ pairForm.addEventListener("submit", async (event) => {
   }
   data.local = false;
   showChat(data);
+}
+
+pairForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  gateError.textContent = "";
+  const name = enteredName();
+  if (!name) return;
+  const code = codeInput.value.replace(/\D/g, "");
+  if (code.length !== 6) {
+    gateError.textContent = "配對碼是 6 位數字";
+    return;
+  }
+  await submitPair(code, name);
 });
 
 function dayKey(at) {
@@ -462,7 +526,111 @@ function appendMessage(message, force) {
   bubble.appendChild(time);
   item.appendChild(bubble);
   log.appendChild(item);
+  if (!force && !mine && message.kind === "image" && message.mediaId) noteIncoming(message);
   if (follow) log.scrollTop = log.scrollHeight;
+}
+
+function noteIncoming(message) {
+  if (inbox.some((item) => item.mediaId === message.mediaId)) return;
+  inbox.push(message);
+  renderInbox();
+}
+
+function renderInbox() {
+  const bar = document.querySelector("#inbox");
+  const note = document.querySelector("#inbox-note");
+  if (!inbox.length) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  const take = Math.min(inbox.length, INBOX_LIMIT);
+  note.textContent = inbox.length > INBOX_LIMIT
+    ? `照片資料夾 · 已累計 ${inbox.length} 張，這次先下載 ${INBOX_LIMIT} 張`
+    : `照片資料夾 · 已累計 ${take} 張`;
+  document.querySelector("#inbox-save").textContent = "原圖資料夾";
+  document.querySelector("#inbox-compress").textContent = "一般壓縮";
+}
+
+function forgetInbox(mediaId) {
+  const index = inbox.findIndex((item) => item.mediaId === mediaId);
+  if (index < 0) return;
+  inbox.splice(index, 1);
+  renderInbox();
+}
+
+async function receiveInbox(compress) {
+  const buttons = [...document.querySelectorAll("#inbox-save, #inbox-compress")];
+  const note = document.querySelector("#inbox-note");
+  const batch = inbox.splice(0, INBOX_LIMIT);
+  if (!batch.length) return;
+  buttons.forEach((button) => { button.disabled = true; });
+  document.querySelector("#inbox").hidden = false;
+  const folder = photoFolderName() + (compress ? "-壓縮" : "");
+  const bridge = window.LmseAndroid;
+  const intoFolder = bridge && typeof bridge.saveIntoFolder === "function";
+  const packed = [];
+  let done = 0;
+  try {
+    for (const message of batch) {
+      note.textContent = compress
+        ? `正在壓縮 ${done + 1}/${batch.length}`
+        : `正在整理原圖 ${done + 1}/${batch.length}`;
+      const response = await fetch(`/api/media/${message.mediaId}`);
+      if (!response.ok) throw new Error("沒有接收到");
+      let blob = await response.blob();
+      if (compress) blob = await compressImage(blob);
+      const name = uniqueFileName(message, done, compress);
+      if (intoFolder) await saveBlob(blob, name, true, folder);
+      else packed.push({ name, blob });
+      done += 1;
+    }
+    note.textContent = compress ? "正在下載壓縮檔" : "正在下載原圖資料夾";
+    if (intoFolder) {
+      if (typeof bridge.savedFolder === "function") bridge.savedFolder(folder, done);
+    } else {
+      const files = [];
+      for (const entry of packed) {
+        files.push({ name: entry.name, bytes: new Uint8Array(await entry.blob.arrayBuffer()) });
+      }
+      await saveBlob(zipStore(folder, files), `${folder}.zip`);
+    }
+    if (inbox.length) renderInbox();
+    else {
+      document.querySelector("#inbox").hidden = false;
+      note.textContent = compress
+        ? `已下載一般壓縮 ${folder}（${done} 張）`
+        : `已下載原圖資料夾 ${folder}（${done} 張）`;
+    }
+  } catch (error) {
+    inbox.unshift(...batch.slice(intoFolder ? done : 0));
+    renderInbox();
+    note.textContent = error.message || "接收中斷";
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
+  }
+}
+
+async function compressImage(blob) {
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(blob);
+  } catch {
+    throw new Error("這張照片無法壓縮");
+  }
+  try {
+    const limit = 1600;
+    const scale = Math.min(1, limit / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const out = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    if (!out) throw new Error("壓縮沒有完成");
+    return out;
+  } finally {
+    bitmap.close();
+  }
 }
 
 function showEmpty() {
@@ -489,7 +657,7 @@ function renderPeers(peers) {
     document.title = names + " 已連上";
     clearTimeout(titleTimer);
     titleTimer = setTimeout(() => {
-      document.title = "本機訊息";
+      document.title = "AnyShare";
     }, 8000);
     desktopNotice(names + " 已連上", "可以直接開始對話");
   });
@@ -563,45 +731,208 @@ function attachmentName(message) {
   return message.kind === "file" ? "file" : "photo.jpg";
 }
 
-function stageFile(file) {
-  if (!file) return;
-  clearPending();
-  pendingFile = file;
-  const image = file.type.startsWith("image/");
-  pendingImg.hidden = !image;
-  if (image) {
-    pendingUrl = URL.createObjectURL(file);
-    pendingImg.src = pendingUrl;
-    pendingNote.textContent = "按送出才會傳出";
-  } else {
-    pendingNote.textContent = file.name + " · " + formatSize(file.size) + "，按送出才會傳出";
+function photoFolderName() {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  return `照片-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+function uniqueFileName(message, index, compress) {
+  const raw = attachmentName(message).replace(/[\\/:*?"<>|]/g, "_").replace(/^\.+/, "");
+  const dot = raw.lastIndexOf(".");
+  const stem = (dot > 0 ? raw.slice(0, dot) : raw).slice(0, 40) || "photo";
+  const ext = compress ? ".jpg" : (dot > 0 ? raw.slice(dot).slice(0, 8) : ".jpg");
+  return `${String(index + 1).padStart(3, "0")}-${stem}${ext}`;
+}
+
+function crc32(bytes) {
+  if (!crc32.table) {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      table[n] = c >>> 0;
+    }
+    crc32.table = table;
+  }
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) crc = crc32.table[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function zipStore(folder, files) {
+  const encoder = new TextEncoder();
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = encoder.encode(`${folder}/${file.name}`);
+    const crc = crc32(file.bytes);
+    const size = file.bytes.length;
+    const local = new Uint8Array(30 + name.length);
+    const view = new DataView(local.buffer);
+    view.setUint32(0, 0x04034b50, true);
+    view.setUint16(4, 20, true);
+    view.setUint16(6, 0x800, true);
+    view.setUint32(14, crc, true);
+    view.setUint32(18, size, true);
+    view.setUint32(22, size, true);
+    view.setUint16(26, name.length, true);
+    local.set(name, 30);
+    locals.push(local, file.bytes);
+    const central = new Uint8Array(46 + name.length);
+    const centralView = new DataView(central.buffer);
+    centralView.setUint32(0, 0x02014b50, true);
+    centralView.setUint16(4, 20, true);
+    centralView.setUint16(6, 20, true);
+    centralView.setUint16(8, 0x800, true);
+    centralView.setUint32(16, crc, true);
+    centralView.setUint32(20, size, true);
+    centralView.setUint32(24, size, true);
+    centralView.setUint16(28, name.length, true);
+    centralView.setUint32(42, offset, true);
+    central.set(name, 46);
+    centrals.push(central);
+    offset += local.length + size;
+  }
+  const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22);
+  const endView = new DataView(end.buffer);
+  endView.setUint32(0, 0x06054b50, true);
+  endView.setUint16(8, files.length, true);
+  endView.setUint16(10, files.length, true);
+  endView.setUint32(12, centralSize, true);
+  endView.setUint32(16, offset, true);
+  return new Blob([...locals, ...centrals, end], { type: "application/zip" });
+}
+
+function isImageFile(file) {
+  if (file.type && file.type.startsWith("image/")) return true;
+  return /\.(jpe?g|png|gif|webp|bmp|heic|heif|avif)$/i.test(file.name || "");
+}
+
+function stageFiles(files) {
+  const incoming = [...files].filter(Boolean);
+  if (!incoming.length) return;
+  const images = incoming.filter(isImageFile);
+  const others = incoming.filter((file) => !isImageFile(file));
+  if (others.length) sendLooseFiles(others);
+  if (!images.length) return;
+  const room = PHOTO_LIMIT - pendingFiles.length;
+  if (room <= 0) {
+    chatError.textContent = "最多 100 張";
+    return;
+  }
+  const accepted = images.slice(0, room);
+  if (!others.length) chatError.textContent = images.length > room ? "最多 100 張，多的沒有加入" : "";
+  folderConfirmed = false;
+  for (const file of accepted) {
+    pendingFiles.push({ file, url: URL.createObjectURL(file) });
+  }
+  renderPending();
+}
+
+let looseSending = false;
+const looseQueue = [];
+
+async function sendLooseFiles(files) {
+  looseQueue.push(...files);
+  if (looseSending) return;
+  looseSending = true;
+  const button = composer.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    while (looseQueue.length) {
+      const batch = looseQueue.splice(0);
+      for (let index = 0; index < batch.length; index += 1) {
+        const file = batch[index];
+        const label = file.name || "檔案";
+        const place = batch.length > 1 ? ` ${index + 1}/${batch.length}` : "";
+        chatError.textContent = `正在送出 ${label}${place}`;
+        await sendFile(file, (pct) => {
+          chatError.textContent = `正在送出 ${label}${place} · ${pct}%`;
+        });
+      }
+    }
+    chatError.textContent = "";
+  } catch (error) {
+    looseQueue.splice(0);
+    chatError.textContent = error.message || "沒有送出";
+  } finally {
+    looseSending = false;
+    button.disabled = false;
+  }
+}
+
+function renderPending() {
+  pendingList.replaceChildren();
+  if (!pendingFiles.length) {
+    pending.hidden = true;
+    return;
   }
   pending.hidden = false;
-  chatError.textContent = "";
+  for (const item of pendingFiles) {
+    if (!item.url) continue;
+    const image = document.createElement("img");
+    image.src = item.url;
+    image.alt = item.file.name || "照片";
+    pendingList.append(image);
+  }
+  const count = pendingFiles.length;
+  const confirm = document.querySelector("#pending-confirm");
+  const submit = composer.querySelector("button[type=submit]");
+  if (folderConfirmed) {
+    pendingNote.textContent = `照片資料夾 · 已確認 ${count} 張`;
+    confirm.textContent = "已確認";
+    confirm.disabled = true;
+    submit.textContent = "送出資料夾";
+  } else {
+    const full = count >= PHOTO_LIMIT ? "已滿 100 張，" : `已放入 ${count} / ${PHOTO_LIMIT} 張，`;
+    pendingNote.textContent = `照片資料夾 · ${full}確認後再送出`;
+    confirm.textContent = `確認 ${count} 張`;
+    confirm.disabled = false;
+    submit.textContent = "送出";
+  }
 }
 
 function clearPending() {
-  if (pendingUrl) URL.revokeObjectURL(pendingUrl);
-  pendingUrl = "";
-  pendingFile = null;
-  pendingImg.removeAttribute("src");
+  for (const item of pendingFiles) {
+    if (item.url) URL.revokeObjectURL(item.url);
+  }
+  pendingFiles = [];
+  folderConfirmed = false;
+  pendingList.replaceChildren();
   pending.hidden = true;
+  composer.querySelector("button[type=submit]").textContent = "送出";
 }
 
 async function sendComposer(event) {
   event.preventDefault();
+  if (looseSending) {
+    chatError.textContent = "檔案還在送出";
+    return;
+  }
   const text = textInput.value.trim();
-  const file = pendingFile;
-  if (!text && !file) return;
+  const files = pendingFiles.slice();
+  if (!text && !files.length) return;
+  if (files.length && !folderConfirmed) {
+    chatError.textContent = "請先確認資料夾裡的張數";
+    return;
+  }
   chatError.textContent = "";
   const button = composer.querySelector("button[type=submit]");
   button.disabled = true;
+  let sent = 0;
   try {
-    if (file) {
-      chatError.textContent = "傳送中 0%";
-      await sendFile(file, (pct) => {
-        chatError.textContent = `傳送中 ${pct}%`;
-      });
+    if (files.length) {
+      for (const item of files) {
+        const place = sent + 1;
+        chatError.textContent = `正在送出資料夾 ${place}/${files.length}`;
+        await sendFile(item.file, (pct) => {
+          chatError.textContent = `正在送出資料夾 ${place}/${files.length} · ${pct}%`;
+        });
+        sent += 1;
+      }
       clearPending();
       chatError.textContent = "";
     }
@@ -619,29 +950,16 @@ async function sendComposer(event) {
       textInput.style.height = "auto";
     }
   } catch (error) {
+    if (sent) {
+      for (const item of pendingFiles.splice(0, sent)) {
+        if (item.url) URL.revokeObjectURL(item.url);
+      }
+      renderPending();
+    }
     chatError.textContent = error.message;
   } finally {
     button.disabled = false;
     textInput.focus();
-  }
-}
-
-async function fileToPayload(file) {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const limit = 1600;
-    const scale = Math.min(1, limit / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
-    if (!blob) throw new Error("empty");
-    return blob;
-  } catch {
-    if (/^image\/(jpeg|png|webp|gif)$/.test(file.type) && file.size <= 8 * 1024 * 1024) return file;
-    throw new Error("這張照片格式讀不到，請改傳 JPG 或 PNG");
   }
 }
 
@@ -673,15 +991,36 @@ function saveControls(message) {
   return row;
 }
 
-function saveBlob(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+function saveBlob(blob, name, quiet, folder) {
+  return new Promise((resolve, reject) => {
+    const bridge = window.LmseAndroid;
+    if (bridge && typeof bridge.saveFile === "function") {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const payload = String(reader.result || "");
+          if (folder && typeof bridge.saveIntoFolder === "function") bridge.saveIntoFolder(folder, name, payload);
+          else if (quiet && typeof bridge.saveFileQuiet === "function") bridge.saveFileQuiet(name, payload);
+          else bridge.saveFile(name, payload);
+          resolve();
+        } catch {
+          reject(new Error("沒有存成"));
+        }
+      };
+      reader.onerror = () => reject(new Error("沒有存成"));
+      reader.readAsDataURL(blob);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    resolve();
+  });
 }
 
 function saveAttachment(message, ui) {
@@ -712,6 +1051,7 @@ function saveAttachment(message, ui) {
     }
     if (bar) bar.style.width = "100%";
     if (label) label.textContent = "下載完成";
+    forgetInbox(message.mediaId);
     saveBlob(xhr.response, name);
   };
   xhr.onerror = () => {
@@ -742,14 +1082,8 @@ function uploadBlob(url, blob, headers, onProgress) {
 }
 
 async function sendFile(file, onProgress) {
-  let blob = file;
-  let name = file.name || "file";
-  if (file.type.startsWith("image/")) {
-    blob = await fileToPayload(file);
-    if (blob.type === "image/jpeg" && !/\.jpe?g$/i.test(name)) {
-      name = name.replace(/\.[^.]+$/, "") + ".jpg";
-    }
-  }
+  const blob = file;
+  const name = file.name || "file";
   const data = await uploadBlob("/api/files", blob, {
     "Content-Type": blob.type || file.type || "application/octet-stream",
     "X-File-Name": encodeURIComponent(name),
@@ -758,6 +1092,14 @@ async function sendFile(file, onProgress) {
   after = Math.max(after, data.next || 0);
 }
 
+document.querySelector("#pending-confirm").addEventListener("click", () => {
+  if (!pendingFiles.length) return;
+  folderConfirmed = true;
+  chatError.textContent = "";
+  renderPending();
+});
+document.querySelector("#inbox-save").addEventListener("click", () => receiveInbox(false));
+document.querySelector("#inbox-compress").addEventListener("click", () => receiveInbox(true));
 composer.addEventListener("submit", sendComposer);
 document.querySelector("#pending-clear").addEventListener("click", clearPending);
 textInput.addEventListener("keydown", (event) => {
@@ -773,9 +1115,8 @@ textInput.addEventListener("input", () => {
 });
 document.querySelector("#pick").addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", () => {
-  const file = fileInput.files && fileInput.files[0];
+  stageFiles(fileInput.files || []);
   fileInput.value = "";
-  stageFile(file);
 });
 document.addEventListener("paste", (event) => {
   if (chat.hidden) return;
@@ -784,7 +1125,7 @@ document.addEventListener("paste", (event) => {
   for (const item of items) {
     if (item.type.startsWith("image/")) {
       event.preventDefault();
-      stageFile(item.getAsFile());
+      stageFiles([item.getAsFile()]);
       return;
     }
   }
@@ -797,8 +1138,7 @@ chat.addEventListener("dragleave", () => chat.classList.remove("drop"));
 chat.addEventListener("drop", (event) => {
   event.preventDefault();
   chat.classList.remove("drop");
-  const file = event.dataTransfer.files && event.dataTransfer.files[0];
-  if (file) stageFile(file);
+  stageFiles(event.dataTransfer.files || []);
 });
 document.querySelector("#rename").addEventListener("click", async () => {
   const next = window.prompt("這台裝置的名稱", me ? me.deviceName : "");

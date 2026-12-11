@@ -38,11 +38,39 @@ function enableNotifications(button) {
 
 const seenRequests = new Set();
 
-function noteJoinRequests(requests) {
-  const fresh = [];
+function joinerKey(item) {
+  return String((item && item.deviceName) || "裝置").trim().toLocaleLowerCase();
+}
+
+function sameJoiner(requests) {
+  const grouped = [];
+  const index = new Map();
   for (const item of requests || []) {
-    if (!item || seenRequests.has(item.id)) continue;
-    seenRequests.add(item.id);
+    if (!item) continue;
+    const key = joinerKey(item);
+    const found = index.get(key);
+    if (found) {
+      if (!found.ids.includes(item.id)) found.ids.push(item.id);
+      continue;
+    }
+    const card = { ...item, ids: [item.id] };
+    index.set(key, card);
+    grouped.push(card);
+  }
+  return grouped;
+}
+
+function noteJoinRequests(requests) {
+  const grouped = sameJoiner(requests);
+  const current = new Set(grouped.map(joinerKey));
+  for (const key of [...seenRequests]) {
+    if (!current.has(key)) seenRequests.delete(key);
+  }
+  const fresh = [];
+  for (const item of grouped) {
+    const key = joinerKey(item);
+    if (seenRequests.has(key)) continue;
+    seenRequests.add(key);
     fresh.push(item);
   }
   return fresh;
@@ -50,7 +78,7 @@ function noteJoinRequests(requests) {
 
 function renderJoinRequests(container, requests, onDecide) {
   if (!container) return;
-  const pending = requests || [];
+  const pending = sameJoiner(requests);
   container.hidden = pending.length === 0;
   container.replaceChildren();
   for (const item of pending) {
@@ -63,12 +91,12 @@ function renderJoinRequests(container, requests, onDecide) {
     allow.type = "button";
     allow.className = "primary";
     allow.textContent = "加入";
-    allow.addEventListener("click", () => onDecide(item.id, true, allow, row));
+    allow.addEventListener("click", () => onDecide(item.ids, true, allow, row));
     const deny = document.createElement("button");
     deny.type = "button";
     deny.className = "ghost";
     deny.textContent = "拒絕";
-    deny.addEventListener("click", () => onDecide(item.id, false, deny, row));
+    deny.addEventListener("click", () => onDecide(item.ids, false, deny, row));
     row.append(allow, deny);
     card.append(text, row);
     container.appendChild(card);
@@ -77,9 +105,10 @@ function renderJoinRequests(container, requests, onDecide) {
 
 async function decideJoin(id, allow, button) {
   if (button) button.disabled = true;
-  await fetch("/api/admit", {
+  const ids = Array.isArray(id) ? id : [id];
+  await Promise.all(ids.filter(Boolean).map((one) => fetch("/api/admit", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id, allow }),
-  });
+    body: JSON.stringify({ id: one, allow }),
+  })));
 }

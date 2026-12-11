@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AnyShare</string>
+    <string name="scan">掃描加入</string>
+    <string name="open_url">打開這個網址</string>
+    <string name="resume">回到上次連線</string>
+    <string name="url_hint">或貼上主機網址</string>
+    <string name="help">筆電先執行 start.bat。掃描畫面上的 QR code。內網和外網都掃同一張圖下面寫的那個網址。</string>
+    <string name="bad_url">請貼上 http 或 https 開頭的主機網址</string>
+    <string name="camera_needed">需要相機才能掃描 QR code</string>
+    <string name="this_phone">這台手機</string>
+    <string name="saved">已存到下載：%1$s</string>
+    <string name="save_failed">下載沒有存成檔案</string>
+    <string name="page_failed">這個網址打不開。確認筆電的 start.bat 還開著，再掃一次 QR code。</string>
+</resources>

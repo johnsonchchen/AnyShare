@@ -40,6 +40,8 @@ class State:
         self.download_lock = threading.Lock()
         self.sweeper_started = False
         self.public_url = ""
+        self.held_url = ""
+        self.hold_external = False
         self.tunnel_status = "off"
         self.internet_up = False
 
@@ -139,11 +141,17 @@ def online_peers() -> list[dict]:
 def share_targets(port: int) -> list[str]:
     from messenger.netinfo import page_urls
 
-    urls: list[str] = []
+    lan = page_urls(port)
+    if not STATE.internet_up:
+        return lan
     public = (STATE.public_url or "").rstrip("/")
-    if public and STATE.internet_up and STATE.tunnel_status == "ready":
-        urls.append(public + "/")
-    for item in page_urls(port):
+    if public and STATE.tunnel_status == "ready":
+        urls = [public + "/"]
+    elif STATE.hold_external and (STATE.held_url or "").strip():
+        urls = [(STATE.held_url or "").rstrip("/") + "/"]
+    else:
+        return []
+    for item in lan:
         if item not in urls:
             urls.append(item)
     return urls
@@ -409,10 +417,35 @@ class Handler(BaseHTTPRequestHandler):
         if device is None:
             return
         verdict = STATE.auth.assess_code(self._client_ip(), str(data.get("code") or ""))
-        if verdict == "locked":
-            self._json(429, {"error": "嘗試太多次，請約一分鐘後再試"})
-            return
         if verdict != "ok":
+            found = None
+            remote = {"url": None, "done": self.headers.get("X-Lmse-Discover") == "1"}
+            code = str(data.get("code") or "").strip()
+            if not remote["done"]:
+                from messenger.netinfo import find_pair_host, local_ipv4
+                from messenger.pairdir import lookup
+
+                def remember() -> None:
+                    try:
+                        remote["url"] = lookup(code)
+                    finally:
+                        remote["done"] = True
+
+                threading.Thread(target=remember, daemon=True).start()
+                body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+                found = find_pair_host(STATE.port, body, set(local_ipv4()) | {"127.0.0.1"})
+            if found:
+                self._json(200, {"status": "switch-host", "url": found})
+                return
+            deadline = time.time() + 4
+            while not remote["done"] and time.time() < deadline:
+                time.sleep(0.1)
+            if remote["url"]:
+                self._json(200, {"status": "switch-host", "url": remote["url"]})
+                return
+            if verdict == "locked":
+                self._json(429, {"error": "嘗試太多次，請約一分鐘後再試"})
+                return
             self._json(401, {"error": "配對碼不對"})
             return
         device_id, device_name = device

@@ -5,7 +5,8 @@ import time
 import webbrowser
 from pathlib import Path
 
-from messenger.netinfo import allow_private_firewall, page_urls
+from messenger.netinfo import allow_private_firewall, page_urls, serve_pair_replies
+from messenger.pairdir import publish_loop
 from messenger.server import ROOT, STATE, make_server
 from messenger.tunnel import start_tunnel
 
@@ -43,6 +44,11 @@ def main() -> None:
     httpd, port = make_server(args.host, args.port, args.data)
     STATE.firewall = "skipped" if args.no_firewall else allow_private_firewall(port)
     start_tunnel(port)
+    threading.Thread(target=lambda: serve_pair_replies(STATE.auth.matches_code), daemon=True).start()
+    threading.Thread(
+        target=lambda: publish_loop(lambda: (STATE.auth.pair_code(), STATE.public_url or "")),
+        daemon=True,
+    ).start()
     announce(port)
     if not args.no_browser:
         def open_page() -> None:

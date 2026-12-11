@@ -144,6 +144,18 @@ class Auth:
             remaining = max(0, int(self._join_expires - now))
             return self._join_token, remaining
 
+    def pair_code(self) -> str:
+        now = time.time()
+        with self.lock:
+            if not self._join_token or now >= self._join_expires:
+                self._roll_join_locked(now)
+            return self.code
+
+    def matches_code(self, given: str) -> bool:
+        given = (given or "").strip()
+        with self.lock:
+            return len(given) == len(self.code) and secrets.compare_digest(given, self.code)
+
     def accept_join(self, token: str) -> bool:
         now = time.time()
         given = token or ""
@@ -163,11 +175,21 @@ class Auth:
         now = time.time()
         with self.lock:
             self._purge_requests(now)
-            for item in self.requests.values():
-                if item["deviceId"] == device_id and item["status"] == "pending":
-                    item["deviceName"] = device_name
-                    item["expires"] = now + REQUEST_TTL
-                    return item["id"]
+            name_key = device_name.strip().casefold()
+            matches = [
+                item
+                for item in self.requests.values()
+                if item["status"] == "pending"
+                and (item["deviceId"] == device_id or item["deviceName"].strip().casefold() == name_key)
+            ]
+            if matches:
+                keep = matches[0]
+                for extra in matches[1:]:
+                    self.requests.pop(extra["id"], None)
+                keep["deviceId"] = device_id
+                keep["deviceName"] = device_name
+                keep["expires"] = now + REQUEST_TTL
+                return keep["id"]
             request_id = secrets.token_urlsafe(12)
             self.requests[request_id] = {
                 "id": request_id,
@@ -183,11 +205,16 @@ class Auth:
         now = time.time()
         with self.lock:
             self._purge_requests(now)
-            found = [
-                {"id": item["id"], "deviceId": item["deviceId"], "deviceName": item["deviceName"]}
-                for item in self.requests.values()
-                if item["status"] == "pending"
-            ]
+            found = []
+            seen_names = set()
+            pending = [item for item in self.requests.values() if item["status"] == "pending"]
+            pending.sort(key=lambda item: item["expires"], reverse=True)
+            for item in pending:
+                name_key = item["deviceName"].strip().casefold()
+                if name_key in seen_names:
+                    continue
+                seen_names.add(name_key)
+                found.append({"id": item["id"], "deviceId": item["deviceId"], "deviceName": item["deviceName"]})
         found.sort(key=lambda item: item["deviceName"])
         return found
 

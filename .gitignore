@@ -5,3 +5,10 @@ __pycache__/
 .venv/
 .pytest_cache/
 *.log
+.tools/
+dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/jniLibs/

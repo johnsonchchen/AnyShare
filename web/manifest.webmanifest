@@ -1,6 +1,6 @@
 {
-  "name": "本機訊息",
-  "short_name": "本機訊息",
+  "name": "AnyShare",
+  "short_name": "AnyShare",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#efe7dc",
